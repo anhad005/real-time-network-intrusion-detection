@@ -191,9 +191,7 @@ def predict(packet: PacketData):
 
             # 2. Dual-model inference
             result = _inference.predict(X_scaled, feature_names=meta["feature_names"])
-            result.attack_category = _preprocessor.get_attack_category(
-                meta.get("true_label", raw.get("label", "unknown"))
-            )
+            result.attack_category = "attack" if result.is_attack else "normal"
 
             # 3. Decision engine
             src_ip = raw.get("src_ip", "0.0.0.0")
