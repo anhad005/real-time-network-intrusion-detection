@@ -88,7 +88,7 @@ def run_terminal_pipeline(models_dir="models", delay=0.1, max_packets=None,
         try:
             X_scaled, meta = preprocessor.transform(packet)
             result = inference.predict(X_scaled, feature_names=meta["feature_names"])
-            result.attack_category = preprocessor.get_attack_category(meta.get("true_label", "unknown"))
+           result.attack_category = "attack" if result.is_attack else "normal"
             decision = engine.decide(result, src_ip)
             blocked_ips = engine.get_blocked_ips()
 
