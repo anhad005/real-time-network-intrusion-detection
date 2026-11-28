@@ -361,7 +361,7 @@ def render_packet(pkt: dict):
         ("src_bytes",     pkt.get("src_bytes",      0)),
         ("dst_bytes",     pkt.get("dst_bytes",      0)),
         ("duration",      pkt.get("duration",       0)),
-        ("label (true)",  pkt.get("label",         "?")),
+        ("ground truth (simulation only)", pkt.get("label", "?")),
     ]
     inner = "".join(
         f'<div><span style="color:#3a5a80">{k:<22}</span>'
