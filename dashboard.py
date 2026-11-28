@@ -121,7 +121,7 @@ def _run_pipeline(models_dir="models", delay=0.08):
                 continue
             X_scaled, meta = preprocessor.transform(packet)
             result = inference.predict(X_scaled, feature_names=meta["feature_names"])
-            result.attack_category = preprocessor.get_attack_category(meta.get("true_label", "unknown"))
+            result.attack_category = "attack" if result.is_attack else "normal"
             decision = _decision_engine.decide(result, src_ip)
             adaptive_engine.record(src_ip, result.rf_confidence, result.if_score, decision.action)
             event = ActionExecutor.execute(decision, meta, result, _decision_engine.get_blocked_ips())
