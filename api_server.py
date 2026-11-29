@@ -18,6 +18,7 @@ from typing import Any, Dict, Optional
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 # ── Make sure local modules are importable ─────────────────────────────
@@ -40,6 +41,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/docs")
 
 MODELS_DIR = os.path.join(os.path.dirname(__file__), "models")
 
