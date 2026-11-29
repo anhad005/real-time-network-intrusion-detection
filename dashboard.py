@@ -300,7 +300,7 @@ def render_charts(timeline, events):
                     fig3.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,17,23,0.9)",
                         font_color="#c5cee0", margin=dict(l=5, r=5, t=5, b=25), height=220, showlegend=False,
                         xaxis=dict(gridcolor="#2a3555", tickfont=dict(size=9)),
-                        yaxis=dict(gridcolor="#2a3555", title="IF Score", titlefont=dict(size=10)))
+                        yaxis=dict(gridcolor="#2a3555", title=dict(text="IF Score", font=dict(size=10))))
                     st.plotly_chart(fig3, use_container_width=True)
 
 
