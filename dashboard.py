@@ -76,21 +76,63 @@ body, .main { background: #0a0e1a; }
 </style>
 """, unsafe_allow_html=True)
 
-_pipeline_thread = None
-_decision_engine = DecisionEngine()
-_explainer = None
-_recent_explanations = []
 _MAX_EXPLAIN = 5
 
 
-def _run_pipeline(models_dir="models", delay=0.08):
-    global _explainer, _recent_explanations
-    preprocessor = StreamPreprocessor(models_dir)
-    inference = ModelInference(models_dir)
-    if not preprocessor.load() or not inference.load():
+class PipelineController:
+    """One pipeline per server process. Streamlit re-runs this script on every
+    refresh, so anything stored in plain module globals would be reset; this
+    object is cached with st.cache_resource and survives re-runs."""
+
+    def __init__(self):
+        self.engine = DecisionEngine()
+        self.explainer = None
+        self.explanations = []
+        self.running = threading.Event()   # set = streaming, clear = paused
+        self.thread = None
+        self.error = None
+        self.lock = threading.Lock()
+
+    def start(self, models_dir="models", delay=0.08):
+        self.running.set()
+        with self.lock:
+            if self.thread is None or not self.thread.is_alive():
+                self.error = None
+                self.thread = threading.Thread(
+                    target=_run_pipeline, args=(self, models_dir, delay), daemon=True
+                )
+                self.thread.start()
+
+    def pause(self):
+        self.running.clear()
+        shared_state.set_stream_active(False)
+
+
+@st.cache_resource
+def get_controller() -> PipelineController:
+    return PipelineController()
+
+
+_ctl = get_controller()
+_decision_engine = _ctl.engine
+_recent_explanations = _ctl.explanations
+
+
+def _run_pipeline(ctl, models_dir="models", delay=0.08):
+    try:
+        preprocessor = StreamPreprocessor(models_dir)
+        inference = ModelInference(models_dir)
+        loaded = preprocessor.load() and inference.load()
+    except Exception as e:  # e.g. scikit-learn version mismatch when unpickling
+        loaded = False
+        ctl.error = f"Model loading failed: {type(e).__name__}: {e}"
+    if not loaded:
+        ctl.error = ctl.error or f"Model files not found in '{models_dir}/'"
+        print(f"[pipeline] {ctl.error}")
         shared_state.set_stream_active(False)
         return
-    _explainer = ExplainabilityEngine.from_model(
+    _decision_engine = ctl.engine
+    ctl.explainer = _explainer = ExplainabilityEngine.from_model(
         feature_names=preprocessor.feature_names,
         rf_model=inference.rf,
     )
@@ -103,6 +145,10 @@ def _run_pipeline(models_dir="models", delay=0.08):
     csv_path = os.path.join(models_dir, "demo_data.csv")
     stream = get_stream(delay=delay, csv_path=csv_path)
     for packet in stream:
+        if not ctl.running.is_set():
+            shared_state.set_stream_active(False)
+            ctl.running.wait()
+            shared_state.set_stream_active(True)
         try:
             src_ip = packet.get("src_ip", "")
             blocked = _decision_engine.get_blocked_ips()
@@ -129,7 +175,8 @@ def _run_pipeline(models_dir="models", delay=0.08):
             if decision.action in ("BLOCK", "RATE_LIMIT") and _explainer:
                 try:
                     exp = _explainer.explain(X_scaled, meta, decision, result)
-                    _recent_explanations = ([exp] + _recent_explanations)[:_MAX_EXPLAIN]
+                    ctl.explanations.insert(0, exp)
+                    del ctl.explanations[_MAX_EXPLAIN:]
                 except Exception:
                     pass
             try:
@@ -141,15 +188,16 @@ def _run_pipeline(models_dir="models", delay=0.08):
             print(f"[pipeline] Error: {e}")
 
 
-def start_pipeline_if_needed(models_dir="models", delay=0.08):
-    global _pipeline_thread
-    if _pipeline_thread is None or not _pipeline_thread.is_alive():
-        _pipeline_thread = threading.Thread(target=_run_pipeline, args=(models_dir, delay), daemon=True)
-        _pipeline_thread.start()
-
-
 def render_sidebar():
     st.sidebar.markdown("## ⚙️ Dashboard Controls")
+    c1, c2 = st.sidebar.columns(2)
+    if c1.button("▶ Start", use_container_width=True, disabled=_ctl.running.is_set()):
+        _ctl.start()
+        st.rerun()
+    if c2.button("⏸ Pause", use_container_width=True, disabled=not _ctl.running.is_set()):
+        _ctl.pause()
+        st.rerun()
+    st.sidebar.caption("Streaming simulated traffic" if _ctl.running.is_set() else "Simulation paused")
     st.sidebar.slider("Refresh Rate (s)", 1, 5, 2, key="refresh_rate")
     st.sidebar.markdown("---")
     st.sidebar.markdown("## 🔗 Services")
@@ -383,8 +431,12 @@ def render_status_bar(metrics):
 
 
 def main():
-    start_pipeline_if_needed()
+    if "auto_started" not in st.session_state:   # start once per visitor session
+        st.session_state.auto_started = True
+        _ctl.start()
     render_sidebar()
+    if _ctl.error:
+        st.error(f"⚠️ Pipeline could not start: {_ctl.error}")
     st.markdown("""
     <div style="background:linear-gradient(90deg,#0d1117 0%,#1a2035 50%,#0d1117 100%);
                 border-bottom:2px solid #2a3555;padding:16px 24px;margin-bottom:16px;border-radius:0 0 12px 12px;">
